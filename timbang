@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Timbang Badan - Pencak Silat Digital Scoring</title>
+    
+    <!-- Tailwind CSS & Font Awesome CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- HTML2PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- SweetAlert2 -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&display=swap');
+        body { 
+            font-family: 'Montserrat', sans-serif; 
+            background-color: #f1f5f9; 
+            color: #1e293b; 
+            margin: 0; 
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        .custom-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        
+        /* Notifikasi Simpan */
+        .save-notif { 
+            position: fixed; top: 20px; right: 20px; background: #10b981; color: white; padding: 14px 22px; 
+            border-radius: 14px; font-weight: 800; font-size: 12px; transform: translateX(200%); transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1); 
+            z-index: 60000; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.15);
+        }
+        .save-notif.show { transform: translateX(0); }
+
+        /* Tabel Bergaris Hasil Timbang (Web) */
+        .tb-grid-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+        }
+        .tb-grid-table th,
+        .tb-grid-table td {
+            border: 1px solid #cbd5e1;
+            padding: 8px 9px;
+            vertical-align: middle;
+        }
+
+        /* Report Styles for PDF (A4 Landscape) */
+        #print-section { display: none; }
+        .report-page { background: white; width: 277mm; min-height: 190mm; padding: 10mm; margin: auto; color: #000; font-family: 'Times New Roman', serif; }
+        .report-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 9.5px; }
+        .report-table th, .report-table td { border: 1px solid #000; padding: 5px 6px; text-align: center; vertical-align: middle; }
+        .report-table th { background-color: #f1f5f9; font-weight: bold; text-transform: uppercase; }
+        .report-header { text-align: center; margin-bottom: 14px; border-bottom: 3px double #000; padding-bottom: 8px; }
+        
+        .status-sah { color: #059669; font-weight: 900; }
+        .status-gagal { color: #e11d48; font-weight: 900; }
+        
+        .input-tb {
+            width: 100%; text-align: center; font-weight: 800; padding: 10px; border-radius: 8px; border: 2px solid #e2e8f0; outline: none; transition: all 0.25s;
+        }
+        .input-tb:focus { border-color: #0ea5e9; box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.2); }
+
+        /* Canvas TTD */
+        #ttd-canvas {
+            touch-action: none;
+            cursor: crosshair;
+        }
+
+        /* Loader */
+        #loader { position: fixed; inset: 0; background: rgba(255,255,255,0.92); z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .spinner { border: 4px solid rgba(0,0,0,0.1); width: 40px; height: 40px; border-radius: 50%; border-left-color: #0ea5e9; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Animasi Indikator */
+        .pulse-green { animation: pulseGreen 2s infinite; }
+        @keyframes pulseGreen {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
+            70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen h-[100dvh] overflow-hidden">
+
+    <div id="loader">
+        <div class="spinner mb-4"></div>
+        <p class="font-bold text-slate-500 uppercase text-xs tracking-widest">Memuat Data Server...</p>
+    </div>
+
+    <div id="save-ani" class="save-notif"><i class="fas fa-check-circle mr-2"></i> Data Tersimpan!</div>
+
+    <!-- HEADER -->
+    <header class="bg-white shadow-sm shrink-0 z-20">
+        <div class="p-3 sm:p-4 flex justify-between items-center bg-sky-700 text-white gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+                <i class="fas fa-weight text-xl sm:text-2xl shrink-0"></i>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-black uppercase text-xs sm:text-sm leading-tight tracking-wider truncate">Timbang Badan</h1>
+                        <span id="tb-mat-badge" class="hidden bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded text-[9px] font-black"></span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <p class="text-[8px] sm:text-[9px] font-bold opacity-85 uppercase truncate">Pencak Silat Digital Scoring</p>
+                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-900/50 text-[8px] font-black uppercase">
+                            <span id="tb-conn-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                            <span id="tb-conn-text">SYNC</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <button onclick="exportPDF()" class="bg-white hover:bg-slate-100 text-sky-800 px-3 sm:px-4 py-2 rounded-xl text-[9px] sm:text-[10px] font-black uppercase shadow-lg active:scale-95 transition-transform flex items-center gap-1.5 shrink-0 cursor-pointer">
+                <i class="fas fa-print text-red-500"></i> <span>Cetak Laporan</span>
+            </button>
+        </div>
+        
+        <!-- FILTER & SEARCH BAR -->
+        <div class="p-2.5 sm:p-3 bg-white flex flex-wrap gap-2 border-b border-slate-200 items-center">
+            <div class="relative flex-[1.4] min-w-[160px]">
+                <i class="fas fa-search absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input type="text" id="f-search" oninput="renderMatches()" placeholder="Cari partai, nama, kontingen..." class="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-2.5 py-2 text-[10px] font-bold text-slate-700 outline-none focus:border-sky-500">
+            </div>
+            <select id="f-cat" onchange="renderMatches()" class="flex-1 min-w-[100px] bg-slate-50 border border-slate-200 rounded-lg p-2 text-[10px] font-bold uppercase outline-none text-slate-600 focus:border-sky-500">
+                <option value="SEMUA">Semua Usia</option>
+                <option>PRA USIA DINI</option><option>USIA DINI</option><option>PRA REMAJA</option><option>REMAJA</option><option>DEWASA</option>
+            </select>
+            <select id="f-kelas" onchange="renderMatches()" class="flex-1 min-w-[85px] bg-slate-50 border border-slate-200 rounded-lg p-2 text-[10px] font-bold uppercase outline-none text-slate-600 focus:border-sky-500">
+                <option value="SEMUA">Semua Kelas</option>
+            </select>
+            <select id="f-gender" onchange="renderMatches()" class="flex-1 min-w-[85px] bg-slate-50 border border-slate-200 rounded-lg p-2 text-[10px] font-bold uppercase outline-none text-slate-600 focus:border-sky-500">
+                <option value="SEMUA">Semua Gender</option>
+                <option>PUTRA</option><option>PUTRI</option>
+            </select>
+        </div>
+
+        <!-- VIEW MODE SWITCHER & COUNTER -->
+        <div class="px-3 sm:px-4 py-2 bg-slate-100 flex flex-wrap justify-between items-center gap-2 text-[10px] font-bold text-slate-500 uppercase border-b border-slate-200">
+            <div class="flex items-center gap-1 bg-white p-1 rounded-lg border border-slate-200 shadow-sm">
+                <button type="button" onclick="setDisplayMode('both')" id="vmode-both" class="px-2.5 py-1 rounded text-[9px] font-black uppercase bg-sky-700 text-white transition cursor-pointer">
+                    <i class="fas fa-th-list mr-1"></i> Kartu &amp; Tabel
+                </button>
+                <button type="button" onclick="setDisplayMode('cards')" id="vmode-cards" class="px-2.5 py-1 rounded text-[9px] font-black uppercase text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                    <i class="fas fa-id-card mr-1"></i> Kartu
+                </button>
+                <button type="button" onclick="setDisplayMode('table')" id="vmode-table" class="px-2.5 py-1 rounded text-[9px] font-black uppercase text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                    <i class="fas fa-table mr-1"></i> Tabel Hasil
+                </button>
+            </div>
+            <span id="match-counter" class="bg-sky-200 text-sky-800 px-3 py-1 rounded-full shadow-sm">Total: 0 Partai</span>
+        </div>
+    </header>
+
+    <!-- CONTENT BODY -->
+    <main class="flex-1 overflow-y-auto custom-scroll p-3 sm:p-4 pb-20 space-y-6">
+        
+        <!-- SECTION A: KARTU INPUT TIMBANG BADAN -->
+        <section id="cards-section" class="max-w-5xl mx-auto">
+            <div id="matches-container" class="space-y-5">
+                <!-- Cards Rendered by JS -->
+            </div>
+        </section>
+
+        <!-- SECTION B: TABEL BERGARIS HASIL TIMBANG, BATAS BERAT & KETERANGAN TTD -->
+        <section id="table-section" class="max-w-6xl mx-auto">
+            <div class="bg-white rounded-2xl shadow-md border border-slate-300 overflow-hidden">
+                <div class="bg-slate-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <i class="fas fa-table text-amber-400"></i>
+                        <h2 class="text-xs sm:text-sm font-black uppercase tracking-wider">Tabel Rekap Hasil Timbang Badan &amp; Keterangan TTD</h2>
+                    </div>
+                    <span id="table-summary-badge" class="text-[9px] font-black uppercase bg-slate-800 border border-slate-700 text-slate-200 px-2.5 py-1 rounded-full">0 Partai</span>
+                </div>
+
+                <div class="overflow-x-auto custom-scroll">
+                    <table class="tb-grid-table min-w-[920px]">
+                        <thead>
+                            <tr class="bg-slate-800 text-white text-[10px] font-black uppercase tracking-wider text-center">
+                                <th class="w-16">Partai</th>
+                                <th class="w-44">Kategori &amp; Batas Berat Badan</th>
+                                <th class="bg-blue-700 text-white">Sudut Biru (Nama / Berat / Status)</th>
+                                <th class="bg-red-700 text-white">Sudut Merah (Nama / Berat / Status)</th>
+                                <th class="w-60">Keterangan TTD Official</th>
+                            </tr>
+                        </thead>
+                        <tbody id="hasil-timbang-table-body">
+                            <!-- Dirender Dinamis -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- POP-UP MODAL TTD OFFICIAL -->
+    <div id="modal-ttd-official" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4">
+        <div onclick="closeTtdModal()" class="fixed inset-0 bg-slate-950/75 backdrop-blur-[2px]"></div>
+        <div class="relative bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden z-10 max-h-[92vh]">
+            <!-- Header Modal -->
+            <div id="ttd-modal-header" class="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">
+                        <i class="fas fa-signature text-amber-400 text-base"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 id="ttd-modal-title" class="text-xs sm:text-sm font-black uppercase tracking-wider truncate">Tanda Tangan Official</h3>
+                        <p id="ttd-modal-subtitle" class="text-[9px] font-bold text-slate-300 uppercase truncate">Pengesahan Hasil Timbang Badan</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeTtdModal()" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+
+            <!-- Body Modal -->
+            <div class="p-4 space-y-3 overflow-y-auto custom-scroll">
+                <!-- Info Atlet & Batas Berat -->
+                <div id="ttd-athlete-info" class="rounded-2xl border p-3 bg-slate-50 text-xs space-y-1.5">
+                    <!-- Diisi Dinamis -->
+                </div>
+
+                <!-- Input Nama Official / Pelatih -->
+                <div>
+                    <label class="block text-[10px] font-black uppercase text-slate-600 mb-1">Nama Official / Pelatih / Manajer</label>
+                    <input type="text" id="ttd-official-name" placeholder="Masukkan nama official yang menandatangani..." class="w-full border-2 border-slate-200 focus:border-sky-500 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 uppercase outline-none">
+                </div>
+
+                <!-- Area Canvas TTD -->
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="text-[10px] font-black uppercase text-slate-600">Tanda Tangan Digital (Goreskan di Kotak Bawah)</label>
+                        <button type="button" onclick="clearTtdCanvas()" class="text-[10px] font-black uppercase text-rose-600 hover:text-rose-800 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 cursor-pointer">
+                            <i class="fas fa-eraser mr-1"></i> Hapus / Ulangi
+                        </button>
+                    </div>
+                    <div class="border-2 border-dashed border-slate-300 rounded-2xl bg-slate-50 overflow-hidden relative">
+                        <canvas id="ttd-canvas" width="460" height="170" class="w-full h-[160px] bg-white block"></canvas>
+                        <div id="ttd-canvas-hint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-300 text-xs font-black uppercase tracking-widest">
+                            Area Tanda Tangan Official
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Status TTD Sebelumnya (jika sudah ada) -->
+                <div id="ttd-existing-banner" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-[10px] font-bold text-emerald-800 flex items-center justify-between gap-2">
+                    <span id="ttd-existing-text">Sudah ditandatangani</span>
+                    <button type="button" onclick="revokeOfficialTtd()" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[9px] font-black uppercase shrink-0 cursor-pointer">
+                        Batalkan TTD
+                    </button>
+                </div>
+            </div>
+
+            <!-- Footer Modal -->
+            <div class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+                <button type="button" onclick="closeTtdModal()" class="px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-black uppercase cursor-pointer">
+                    Tutup
+                </button>
+                <button type="button" onclick="saveOfficialTtd()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase shadow-md active:scale-95 transition cursor-pointer flex items-center gap-1.5">
+                    <i class="fas fa-check-circle"></i> Simpan &amp; Sahkan TTD
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- HIDDEN PDF REPORT SECTION -->
+    <div id="print-section">
+        <div id="pdf-content" class="report-page">
+            <div class="report-header">
+                <h1 style="font-size: 18px; font-weight: 900; margin: 0;">LAPORAN HASIL TIMBANG BADAN</h1>
+                <p style="font-size: 11px; margin: 4px 0 0 0; font-weight: bold;">KEJUARAAN PENCAK SILAT • 2 CAHAYA DIGITAL SCORING</p>
+                <p id="pdf-filter-info" style="font-size: 10px; margin: 4px 0 0 0;"></p>
+            </div>
+            <table class="report-table">
+                <thead>
+                    <tr>
+                        <th style="width: 6%;">Partai</th>
+                        <th style="width: 18%;">Kategori &amp; Batas Berat Badan</th>
+                        <th style="width: 26%;">Sudut Biru (Nama / Berat / Status)</th>
+                        <th style="width: 26%;">Sudut Merah (Nama / Berat / Status)</th>
+                        <th style="width: 24%;">Keterangan TTD Official / Paraf</th>
+                    </tr>
+                </thead>
+                <tbody id="pdf-table-body">
+                    <!-- PDF Data -->
+                </tbody>
+            </table>
+            <div style="margin-top: 35px; display: flex; justify-content: flex-end; font-size: 10px; font-weight: bold; text-align: center;">
+                <div style="width: 220px;">
+                    PETUGAS TIMBANG BADAN
+                    <div style="height: 55px;"></div>
+                    (......................................................)
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, set, update, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    const firebaseConfig = {
+  apiKey: "AIzaSyCDW6eSzrt2x0hXdFhrvvpCcmJOFMMSDEQ",
+  authDomain: "fajar-score.firebaseapp.com",
+  databaseURL: "https://fajar-score-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "fajar-score",
+  storageBucket: "fajar-score.firebasestorage.app",
+  messagingSenderId: "330414314902",
+  appId: "1:330414314902:web:f93ce504a7f43b828739b7"
+};
+
+    // Dukungan Multi-Gelanggang (?gel=A / ?gel=B) sinkron dengan Operator, Juri, Dewan, Ketua & Live
+    const urlParams = new URLSearchParams(window.location.search);
+    const matCode = (urlParams.get('gel') || '').trim().toUpperCase();
+    const DB_ROOT_PATH = matCode ? `pencak_scoring_state_${matCode}` : 'pencak_scoring_state';
+
+    if (matCode) {
+        const badge = document.getElementById('tb-mat-badge');
+        if (badge) {
+            badge.innerText = `GEL. ${matCode}`;
+            badge.classList.remove('hidden');
+        }
+    }
+
+    const app = initializeApp(firebaseConfig);
+    const database = getDatabase(app);
+    const matchesRef = ref(database, `${DB_ROOT_PATH}/matches`);
+    const connectedRef = ref(database, '.info/connected');
+
+    window.allMatches = [];
+    let displayMode = 'both'; // 'both' | 'cards' | 'table'
+    let currentTtdTarget = null; // { partaiNum, fbIdx, sudut }
+
+    function escapeHTML(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function toIndexedMatches(rawVal) {
+        if (!rawVal) return [];
+        const list = [];
+        if (Array.isArray(rawVal)) {
+            rawVal.forEach((m, idx) => {
+                if (m && (m.b || m.m)) list.push({ ...m, _fbIdx: idx });
+            });
+        } else if (typeof rawVal === 'object') {
+            Object.entries(rawVal).forEach(([k, m]) => {
+                if (m && (m.b || m.m)) {
+                    const numK = Number(k);
+                    list.push({ ...m, _fbIdx: !isNaN(numK) ? numK : ((Number(m.p) || 1) - 1) });
+                }
+            });
+        }
+        return list.sort((a, b) => (Number(a.p) || 0) - (Number(b.p) || 0));
+    }
+
+    // Monitor koneksi server
+    onValue(connectedRef, (snap) => {
+        const online = Boolean(snap.val());
+        const dot = document.getElementById('tb-conn-dot');
+        const txt = document.getElementById('tb-conn-text');
+        if (dot) dot.className = online ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse' : 'w-1.5 h-1.5 rounded-full bg-rose-500';
+        if (txt) txt.innerText = online ? 'ONLINE' : 'OFFLINE';
+    });
+
+    // BATAS BERAT BADAN OTOMATIS
+    window.getWeightLimits = function(cat, kelas, gender) {
+        cat = (cat || "").toUpperCase().trim();
+        kelas = (kelas || "").toUpperCase().trim();
+        gender = (gender || "").toUpperCase().trim();
+
+        if (cat.includes("USIA DINI")) {
+            switch (kelas) {
+                case 'A': return { min: 26, max: 28, strictMin: false };
+                case 'B': return { min: 28, max: 30, strictMin: true };
+                case 'C': return { min: 30, max: 32, strictMin: true };
+                case 'D': return { min: 32, max: 34, strictMin: true };
+                case 'E': return { min: 34, max: 36, strictMin: true };
+                case 'F': return { min: 36, max: 38, strictMin: true };
+                case 'G': return { min: 38, max: 40, strictMin: true };
+                case 'H': return { min: 40, max: 42, strictMin: true };
+                case 'I': return { min: 42, max: 44, strictMin: true };
+                case 'J': return { min: 44, max: 46, strictMin: true };
+                case 'OPEN': case 'BEBAS': return { min: 64, max: 68, strictMin: true };
+                default: return null;
+            }
+        } else if (cat.includes("PRA REMAJA")) {
+            switch (kelas) {
+                case 'A': return { min: 30, max: 33, strictMin: false };
+                case 'B': return { min: 33, max: 36, strictMin: true };
+                case 'C': return { min: 36, max: 39, strictMin: true };
+                case 'D': return { min: 39, max: 42, strictMin: true };
+                case 'E': return { min: 42, max: 45, strictMin: true };
+                case 'F': return { min: 45, max: 48, strictMin: true };
+                case 'G': return { min: 48, max: 51, strictMin: true };
+                case 'H': return { min: 51, max: 54, strictMin: true };
+                case 'I': return { min: 54, max: 57, strictMin: true };
+                case 'J': return { min: 57, max: 60, strictMin: true };
+                case 'OPEN': case 'BEBAS': return { min: 78, max: 84, strictMin: true };
+                default: return null;
+            }
+        } else if (cat === "REMAJA") {
+            switch (kelas) {
+                case 'A': return { min: 39, max: 43, strictMin: false };
+                case 'B': return { min: 43, max: 47, strictMin: true };
+                case 'C': return { min: 47, max: 51, strictMin: true };
+                case 'D': return { min: 51, max: 55, strictMin: true };
+                case 'E': return { min: 55, max: 59, strictMin: true };
+                case 'F': return { min: 59, max: 63, strictMin: true };
+                case 'G': return { min: 63, max: 67, strictMin: true };
+                case 'H': return { min: 67, max: 71, strictMin: true };
+                case 'I': return { min: 71, max: 75, strictMin: true };
+                case 'J': return { min: 75, max: 79, strictMin: true };
+                case 'OPEN': case 'BEBAS': return gender === 'PUTRA' ? { min: 78, max: 84, strictMin: true } : { min: 79, max: 94, strictMin: true };
+                default: return null;
+            }
+        } else if (cat === "DEWASA") {
+            switch (kelas) {
+                case 'A': return { min: 45, max: 50, strictMin: false };
+                case 'B': return { min: 50, max: 55, strictMin: true };
+                case 'C': return { min: 55, max: 60, strictMin: true };
+                case 'D': return { min: 60, max: 65, strictMin: true };
+                case 'E': return { min: 65, max: 70, strictMin: true };
+                case 'F': return { min: 70, max: 75, strictMin: true };
+                case 'G': return { min: 75, max: 80, strictMin: true };
+                case 'H': return { min: 80, max: 85, strictMin: true };
+                case 'I': return { min: 85, max: 90, strictMin: true };
+                case 'J': return { min: 90, max: 95, strictMin: true };
+                case 'OPEN': case 'BEBAS': return gender === 'PUTRA' ? { min: 95, max: 110, strictMin: true } : { min: 85, max: 100, strictMin: true };
+                default: return null;
+            }
+        }
+        return null;
+    };
+
+    window.formatLimitText = function(limits) {
+        if (!limits) return "BEBAS / SESUAI KETENTUAN";
+        const minSign = limits.strictMin ? "> " : "";
+        const maxText = limits.max === 999 ? "Kg Keatas" : `${limits.max} Kg`;
+        return `BATAS: ${minSign}${limits.min} - ${maxText}`;
+    };
+
+    window.autoValidate = function(partaiNum, sudut, cat, kelas, gender) {
+        const inputBerat = document.getElementById(`berat${sudut}_${partaiNum}`);
+        const selectStatus = document.getElementById(`status${sudut}_${partaiNum}`);
+        if (!inputBerat || !selectStatus) return;
+
+        const berat = parseFloat(inputBerat.value);
+        const limits = getWeightLimits(cat, kelas, gender);
+
+        inputBerat.className = "input-tb bg-white text-slate-800";
+        selectStatus.className = "input-tb bg-white text-[10px] text-slate-500";
+
+        if (isNaN(berat)) { selectStatus.value = "BELUM"; return; }
+
+        if (limits) {
+            let isSah = limits.strictMin ? (berat > limits.min && berat <= limits.max) : (berat >= limits.min && berat <= limits.max);
+            if (isSah) {
+                selectStatus.value = "SAH";
+                inputBerat.className = "input-tb bg-emerald-50 border-emerald-500 text-emerald-700 shadow-[0_0_10px_rgba(16,185,129,0.2)]";
+                selectStatus.className = "input-tb bg-emerald-600 text-white text-[10px] border-emerald-700 shadow-md";
+            } else {
+                selectStatus.value = "TIDAK SAH";
+                inputBerat.className = "input-tb bg-rose-50 border-rose-500 text-rose-700 shadow-[0_0_10px_rgba(225,29,72,0.2)]";
+                selectStatus.className = "input-tb bg-rose-600 text-white text-[10px] border-rose-700 shadow-md";
+            }
+        }
+    };
+
+    window.setDisplayMode = function(mode) {
+        displayMode = mode;
+        const cardsSec = document.getElementById('cards-section');
+        const tableSec = document.getElementById('table-section');
+        if (cardsSec) cardsSec.classList.toggle('hidden', mode === 'table');
+        if (tableSec) tableSec.classList.toggle('hidden', mode === 'cards');
+
+        ['both', 'cards', 'table'].forEach(m => {
+            const btn = document.getElementById(`vmode-${m}`);
+            if (!btn) return;
+            btn.className = m === mode
+                ? 'px-2.5 py-1 rounded text-[9px] font-black uppercase bg-sky-700 text-white transition cursor-pointer'
+                : 'px-2.5 py-1 rounded text-[9px] font-black uppercase text-slate-600 hover:bg-slate-100 transition cursor-pointer';
+        });
+    };
+
+    // FUNGSI AKTIFKAN PARTAI KE LAYAR OFFICIAL
+    window.setActiveWeighIn = function(partaiNum) {
+        const refActive = ref(database, `${DB_ROOT_PATH}/active_weighin_match`);
+        set(refActive, partaiNum).then(() => {
+            Swal.fire({
+                icon: 'success',
+                title: 'Data Terkirim!',
+                text: `Partai ${partaiNum} telah diaktifkan ke layar Persetujuan Official.`,
+                timer: 2000,
+                showConfirmButton: false
+            });
+        }).catch(err => {
+            Swal.fire('Error', 'Gagal mengirim data: ' + err.message, 'error');
+        });
+    };
+
+    // Listener Realtime Matches
+    onValue(matchesRef, (snapshot) => {
+        const data = snapshot.val();
+        document.getElementById('loader').style.display = 'none';
+        window.allMatches = toIndexedMatches(data);
+
+        if (window.allMatches.length > 0) {
+            populateKelasDropdown();
+            renderMatches();
+        } else {
+            document.getElementById('match-counter').innerText = 'Total: 0 Partai';
+            document.getElementById('table-summary-badge').innerText = '0 Partai';
+            document.getElementById('matches-container').innerHTML = `
+                <div class="text-center p-10 bg-white rounded-2xl shadow-sm border border-slate-200 mt-4">
+                    <i class="fas fa-box-open text-4xl mb-3 text-slate-300 block"></i>
+                    <p class="text-slate-400 font-bold uppercase italic text-xs">Belum ada data partai / peserta.</p>
+                </div>`;
+            document.getElementById('hasil-timbang-table-body').innerHTML = `
+                <tr><td colspan="5" class="text-center py-8 text-slate-400 font-bold uppercase text-xs">Belum ada data partai / peserta.</td></tr>`;
+        }
+    });
+
+    function populateKelasDropdown() {
+        const classes = [...new Set(window.allMatches.map(m => m.kelas))].filter(Boolean).sort();
+        const select = document.getElementById('f-kelas');
+        const prev = select.value || 'SEMUA';
+        select.innerHTML = '<option value="SEMUA">Semua Kelas</option>' +
+            classes.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
+        select.value = classes.includes(prev) ? prev : 'SEMUA';
+    }
+
+    function getFilteredMatches() {
+        const fCat = document.getElementById('f-cat').value;
+        const fKelas = document.getElementById('f-kelas').value;
+        const fGender = document.getElementById('f-gender').value;
+        const keyword = (document.getElementById('f-search')?.value || '').trim().toLowerCase();
+
+        return window.allMatches.filter(m => {
+            if (fCat !== 'SEMUA' && m.cat !== fCat) return false;
+            if (fKelas !== 'SEMUA' && m.kelas !== fKelas) return false;
+            if (fGender !== 'SEMUA' && m.gender !== fGender) return false;
+            if (keyword) {
+                const pool = `${m.p} ${m.fase} ${m.cat} ${m.kelas} ${m.gender} ${m.b} ${m.kb} ${m.m} ${m.km}`.toLowerCase();
+                if (!pool.includes(keyword)) return false;
+            }
+            return true;
+        });
+    }
+
+    window.renderMatches = function() {
+        const filteredMatches = getFilteredMatches();
+
+        document.getElementById('match-counter').innerText = `Total: ${filteredMatches.length} Partai`;
+        document.getElementById('table-summary-badge').innerText = `${filteredMatches.length} Partai`;
+
+        const container = document.getElementById('matches-container');
+        const tableBody = document.getElementById('hasil-timbang-table-body');
+
+        if (filteredMatches.length === 0) {
+            container.innerHTML = `<div class="text-center p-10 bg-white rounded-2xl border border-slate-200 mt-4 text-slate-400 font-bold uppercase italic text-xs">Tidak ada data ditemukan.</div>`;
+            tableBody.innerHTML = `<tr><td colspan="5" class="text-center py-8 text-slate-400 font-bold uppercase text-xs">Tidak ada data hasil timbang.</td></tr>`;
+            return;
+        }
+
+        // 1. RENDER KARTU INPUT TIMBANG BADAN
+        container.innerHTML = filteredMatches.map(m => {
+            const limitText = formatLimitText(getWeightLimits(m.cat, m.kelas, m.gender));
+            const beratB = m.beratB || ''; const statusB = m.statusB || 'BELUM';
+            const beratM = m.beratM || ''; const statusM = m.statusM || 'BELUM';
+
+            const isByeB = (m.b === 'BYE' || !m.b);
+            const isByeM = (m.m === 'BYE' || !m.m);
+
+            const appB = Boolean(m.officialApprovedB);
+            const appM = Boolean(m.officialApprovedM);
+            const isClear = (appB || isByeB) && (appM || isByeM) && !(isByeB && isByeM);
+
+            const stColorB = statusB === 'SAH' ? 'bg-emerald-600 text-white border-emerald-700' : (statusB === 'TIDAK SAH' ? 'bg-rose-600 text-white border-rose-700' : 'bg-white text-slate-500');
+            const stColorM = statusM === 'SAH' ? 'bg-emerald-600 text-white border-emerald-700' : (statusM === 'TIDAK SAH' ? 'bg-rose-600 text-white border-rose-700' : 'bg-white text-slate-500');
+            const inColorB = statusB === 'SAH' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : (statusB === 'TIDAK SAH' ? 'bg-rose-50 border-rose-500 text-rose-700' : 'bg-white text-slate-800');
+            const inColorM = statusM === 'SAH' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : (statusM === 'TIDAK SAH' ? 'bg-rose-50 border-rose-500 text-rose-700' : 'bg-white text-slate-800');
+
+            const clearBadge = isClear
+                ? `<span class="bg-emerald-500 text-white px-2 py-1 rounded-md shadow-sm text-[10px] font-black tracking-widest border border-emerald-600 pulse-green ml-2"><i class="fas fa-check-double mr-1"></i> CLEAR</span>`
+                : `<span class="bg-slate-700 text-slate-300 px-2 py-1 rounded-md text-[10px] font-bold border border-slate-600 ml-2">BELUM CLEAR</span>`;
+
+            const ttdTimeBStr = m.ttdTimeB ? new Date(m.ttdTimeB).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+            const ttdTimeMStr = m.ttdTimeM ? new Date(m.ttdTimeM).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+
+            const badgeAppB = appB
+                ? `<div class="mt-2.5 bg-emerald-50 text-emerald-800 border border-emerald-400 rounded-xl p-2.5 text-center text-[10px] font-black shadow-sm flex flex-col items-center gap-1">
+                        <div><i class="fas fa-signature mr-1"></i> SUDAH TTD BIRU ${m.officialNameB ? `(${escapeHTML(m.officialNameB)})` : ''} ${ttdTimeBStr ? `• ${ttdTimeBStr}` : ''}</div>
+                        ${m.ttdOfficialB ? `<img src="${m.ttdOfficialB}" alt="TTD Biru" class="h-10 bg-white rounded border border-emerald-200 px-2 py-0.5 object-contain">` : ''}
+                   </div>`
+                : `<div class="mt-2.5 bg-slate-100 text-slate-500 border border-slate-300 rounded-xl p-2 text-center text-[10px] font-bold border-dashed"><i class="fas fa-clock mr-1"></i> Menunggu TTD Official Biru</div>`;
+
+            const badgeAppM = appM
+                ? `<div class="mt-2.5 bg-emerald-50 text-emerald-800 border border-emerald-400 rounded-xl p-2.5 text-center text-[10px] font-black shadow-sm flex flex-col items-center gap-1">
+                        <div><i class="fas fa-signature mr-1"></i> SUDAH TTD MERAH ${m.officialNameM ? `(${escapeHTML(m.officialNameM)})` : ''} ${ttdTimeMStr ? `• ${ttdTimeMStr}` : ''}</div>
+                        ${m.ttdOfficialM ? `<img src="${m.ttdOfficialM}" alt="TTD Merah" class="h-10 bg-white rounded border border-emerald-200 px-2 py-0.5 object-contain">` : ''}
+                   </div>`
+                : `<div class="mt-2.5 bg-slate-100 text-slate-500 border border-slate-300 rounded-xl p-2 text-center text-[10px] font-bold border-dashed"><i class="fas fa-clock mr-1"></i> Menunggu TTD Official Merah</div>`;
+
+            return `
+            <div class="bg-white rounded-[1.5rem] shadow-md border border-slate-200 overflow-hidden flex flex-col transition-all hover:shadow-lg">
+                <!-- Header Partai -->
+                <div class="bg-slate-800 text-white p-3 md:p-4 flex flex-col md:flex-row justify-between items-start md:items-center border-b-4 border-slate-900 gap-3">
+                    <div class="flex items-center flex-wrap gap-2 w-full md:w-auto">
+                        <span class="text-[11px] font-black uppercase tracking-widest bg-sky-500 text-white px-3 py-1.5 rounded-md shadow-inner">Partai ${escapeHTML(m.p)}</span>
+                        ${clearBadge}
+                    </div>
+                    
+                    <div class="flex items-center gap-4 w-full md:w-auto justify-between md:justify-end">
+                        <button onclick="setActiveWeighIn(${Number(m.p)})" class="bg-indigo-500 hover:bg-indigo-600 text-white text-[10px] font-black px-4 py-2 rounded-lg shadow-md flex items-center gap-2 transition-all active:scale-95 border border-indigo-700 cursor-pointer">
+                            <i class="fas fa-broadcast-tower animate-pulse"></i> TIMBANG PARTAI INI
+                        </button>
+                        <div class="text-right hidden md:block">
+                            <span class="text-[9px] font-bold uppercase opacity-90 block">${escapeHTML(m.fase)} - KELAS ${escapeHTML(m.kelas)} ${escapeHTML(m.cat)} ${escapeHTML(m.gender)}</span>
+                            <span class="text-[9px] font-black text-amber-400 tracking-wider">${escapeHTML(limitText)}</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Keterangan Limit Berat Mobile -->
+                <div class="md:hidden bg-slate-700 px-4 py-2 text-center">
+                    <span class="text-[9px] font-bold uppercase opacity-90 text-white block">${escapeHTML(m.fase)} - KELAS ${escapeHTML(m.kelas)} ${escapeHTML(m.cat)} ${escapeHTML(m.gender)}</span>
+                    <span class="text-[9px] font-black text-amber-400 tracking-wider">${escapeHTML(limitText)}</span>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2">
+                    <!-- Sudut Biru -->
+                    <div class="p-4 sm:p-5 border-b md:border-b-0 md:border-r border-slate-100 bg-blue-50/20 relative flex flex-col">
+                        <div class="absolute top-0 left-0 w-1.5 h-full bg-blue-600"></div>
+                        
+                        ${!isByeB ? `
+                        <div class="flex items-center gap-3 mb-4">
+                            <img src="${escapeHTML(m.fotoB || m.photoB || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(m.b) + '&background=2563eb&color=fff&size=128&bold=true')}" alt="Foto" class="w-12 h-12 rounded-full border-2 border-blue-500 shadow-sm object-cover bg-white">
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-black uppercase text-blue-700 leading-tight mb-0.5 truncate">${escapeHTML(m.b)}</h3>
+                                <p class="text-[9px] font-bold text-slate-500 uppercase truncate">${escapeHTML(m.kb || '-')}</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 items-end mb-3">
+                            <div class="flex-[1.5]">
+                                <label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Timbangan (Kg)</label>
+                                <input type="number" id="beratB_${m.p}" value="${escapeHTML(beratB)}" placeholder="00.0" step="0.1" 
+                                       onkeyup="autoValidate('${m.p}', 'B', '${escapeHTML(m.cat)}', '${escapeHTML(m.kelas)}', '${escapeHTML(m.gender)}')"
+                                       onchange="autoValidate('${m.p}', 'B', '${escapeHTML(m.cat)}', '${escapeHTML(m.kelas)}', '${escapeHTML(m.gender)}')"
+                                       class="input-tb ${beratB ? inColorB : 'bg-white text-slate-800 text-lg'}">
+                            </div>
+                            <div class="flex-1">
+                                <label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Status</label>
+                                <select id="statusB_${m.p}" class="input-tb text-[10px] ${stColorB}">
+                                    <option value="BELUM" ${statusB==='BELUM'?'selected':''}>BELUM</option>
+                                    <option value="SAH" ${statusB==='SAH'?'selected':''}>SAH</option>
+                                    <option value="TIDAK SAH" ${statusB==='TIDAK SAH'?'selected':''}>TIDAK SAH</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="saveWeighIn(${Number(m.p)}, 'B')" class="bg-blue-600 hover:bg-blue-700 text-white font-black text-[10px] py-3 rounded-xl uppercase shadow active:scale-95 transition-all cursor-pointer"><i class="fas fa-save mr-1"></i> Update Biru</button>
+                            <button onclick="openTtdModal(${Number(m.p)}, 'B')" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[10px] py-3 rounded-xl uppercase shadow active:scale-95 transition-all cursor-pointer"><i class="fas fa-signature mr-1"></i> TTD Official</button>
+                        </div>
+                        ${badgeAppB}
+                        ` : `
+                        <h3 class="text-sm font-black uppercase text-blue-700 leading-tight mb-1">BYE</h3>
+                        <p class="text-[9px] font-bold text-slate-500 uppercase mb-4">-</p>
+                        <div class="text-center text-[10px] font-bold text-slate-400 italic py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 flex-1 flex items-center justify-center">Peserta Kosong (BYE)</div>
+                        `}
+                    </div>
+
+                    <!-- Sudut Merah -->
+                    <div class="p-4 sm:p-5 bg-red-50/20 relative flex flex-col">
+                        <div class="absolute top-0 right-0 md:left-0 w-1.5 h-full bg-red-600"></div>
+                        
+                        ${!isByeM ? `
+                        <div class="flex items-center gap-3 mb-4 flex-row-reverse md:flex-row">
+                            <img src="${escapeHTML(m.fotoM || m.photoM || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(m.m) + '&background=dc2626&color=fff&size=128&bold=true')}" alt="Foto" class="w-12 h-12 rounded-full border-2 border-red-500 shadow-sm object-cover bg-white">
+                            <div class="text-right md:text-left min-w-0">
+                                <h3 class="text-sm font-black uppercase text-red-700 leading-tight mb-0.5 truncate">${escapeHTML(m.m)}</h3>
+                                <p class="text-[9px] font-bold text-slate-500 uppercase truncate">${escapeHTML(m.km || '-')}</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 items-end mb-3 flex-row-reverse md:flex-row">
+                            <div class="flex-[1.5]">
+                                <label class="text-[9px] font-black text-slate-400 uppercase mb-1 block text-right md:text-left">Timbangan (Kg)</label>
+                                <input type="number" id="beratM_${m.p}" value="${escapeHTML(beratM)}" placeholder="00.0" step="0.1" 
+                                       onkeyup="autoValidate('${m.p}', 'M', '${escapeHTML(m.cat)}', '${escapeHTML(m.kelas)}', '${escapeHTML(m.gender)}')"
+                                       onchange="autoValidate('${m.p}', 'M', '${escapeHTML(m.cat)}', '${escapeHTML(m.kelas)}', '${escapeHTML(m.gender)}')"
+                                       class="input-tb ${beratM ? inColorM : 'bg-white text-slate-800 text-lg'}">
+                            </div>
+                            <div class="flex-1 text-right md:text-left">
+                                <label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Status</label>
+                                <select id="statusM_${m.p}" class="input-tb text-[10px] ${stColorM}">
+                                    <option value="BELUM" ${statusM==='BELUM'?'selected':''}>BELUM</option>
+                                    <option value="SAH" ${statusM==='SAH'?'selected':''}>SAH</option>
+                                    <option value="TIDAK SAH" ${statusM==='TIDAK SAH'?'selected':''}>TIDAK SAH</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="saveWeighIn(${Number(m.p)}, 'M')" class="bg-red-600 hover:bg-red-700 text-white font-black text-[10px] py-3 rounded-xl uppercase shadow active:scale-95 transition-all cursor-pointer"><i class="fas fa-save mr-1"></i> Update Merah</button>
+                            <button onclick="openTtdModal(${Number(m.p)}, 'M')" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[10px] py-3 rounded-xl uppercase shadow active:scale-95 transition-all cursor-pointer"><i class="fas fa-signature mr-1"></i> TTD Official</button>
+                        </div>
+                        ${badgeAppM}
+                        ` : `
+                        <h3 class="text-sm font-black uppercase text-red-700 leading-tight mb-1 text-right md:text-left">BYE</h3>
+                        <p class="text-[9px] font-bold text-slate-500 uppercase mb-4 text-right md:text-left">-</p>
+                        <div class="text-center text-[10px] font-bold text-slate-400 italic py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 flex-1 flex items-center justify-center">Peserta Kosong (BYE)</div>
+                        `}
+                    </div>
+                </div>
+            </div>`;
+        }).join('');
+
+        // 2. RENDER TABEL BERGARIS HASIL TIMBANG, BATAS BERAT & KETERANGAN TTD
+        tableBody.innerHTML = filteredMatches.map((m, idx) => {
+            const limitText = formatLimitText(getWeightLimits(m.cat, m.kelas, m.gender));
+            const isByeB = (m.b === 'BYE' || !m.b);
+            const isByeM = (m.m === 'BYE' || !m.m);
+            const appB = Boolean(m.officialApprovedB);
+            const appM = Boolean(m.officialApprovedM);
+            const isClear = (appB || isByeB) && (appM || isByeM) && !(isByeB && isByeM);
+
+            const renderCornerCell = (isBye, name, kont, berat, status, cornerColor) => {
+                if (isBye) return '<span class="text-slate-400 italic font-bold">BYE</span>';
+                const st = status || 'BELUM';
+                const badgeCls = st === 'SAH'
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : (st === 'TIDAK SAH' ? 'bg-rose-100 text-rose-700 border-rose-300' : 'bg-slate-100 text-slate-600 border-slate-300');
+                const titleCls = cornerColor === 'biru' ? 'text-blue-800' : 'text-red-800';
+                return `
+                    <div class="text-left space-y-1">
+                        <div class="font-black uppercase text-xs ${titleCls}">${escapeHTML(name)}</div>
+                        <div class="text-[9px] font-bold text-slate-500 uppercase">${escapeHTML(kont || '-')}</div>
+                        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-black text-slate-800">${berat ? `${escapeHTML(berat)} Kg` : '- Kg'}</span>
+                            <span class="px-2 py-0.5 rounded border text-[9px] font-black uppercase ${badgeCls}">${escapeHTML(st)}</span>
+                        </div>
+                    </div>
+                `;
+            };
+
+            const renderTtdStatusRow = (isBye, approved, sideLabel, sideCode, officialName, ttdTime, ttdImg) => {
+                if (isBye) {
+                    return `<div class="text-[9px] font-bold text-slate-400 uppercase">${sideLabel}: BYE</div>`;
+                }
+                const btnCls = sideCode === 'B'
+                    ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-300'
+                    : 'bg-red-50 hover:bg-red-100 text-red-700 border-red-300';
+                const timeStr = ttdTime ? new Date(ttdTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+
+                if (approved) {
+                    return `
+                        <div class="flex items-center justify-between gap-1.5 bg-emerald-50 border border-emerald-300 rounded-lg px-2 py-1">
+                            <div class="text-left min-w-0">
+                                <div class="text-[9px] font-black text-emerald-800 uppercase truncate">
+                                    <i class="fas fa-check-circle mr-0.5"></i> ${sideLabel}: SUDAH TTD
+                                </div>
+                                <div class="text-[8px] font-bold text-emerald-700 truncate">
+                                    ${officialName ? escapeHTML(officialName) : 'Official'}${timeStr ? ` • ${timeStr}` : ''}
+                                </div>
+                            </div>
+                            <button type="button" onclick="openTtdModal(${Number(m.p)}, '${sideCode}')" class="px-2 py-1 rounded border text-[8px] font-black uppercase shrink-0 cursor-pointer bg-white hover:bg-slate-100 text-slate-700 border-slate-300">
+                                Lihat
+                            </button>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="flex items-center justify-between gap-1.5 bg-slate-50 border border-dashed border-slate-300 rounded-lg px-2 py-1">
+                        <span class="text-[9px] font-bold text-slate-500 uppercase">${sideLabel}: Belum TTD</span>
+                        <button type="button" onclick="openTtdModal(${Number(m.p)}, '${sideCode}')" class="px-2 py-1 rounded border text-[8px] font-black uppercase shrink-0 cursor-pointer ${btnCls}">
+                            <i class="fas fa-signature mr-0.5"></i> TTD
+                        </button>
+                    </div>
+                `;
+            };
+
+            return `
+                <tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'} hover:bg-sky-50/40">
+                    <td class="text-center">
+                        <span class="inline-block bg-slate-800 text-white text-[10px] font-black px-2.5 py-1 rounded-lg">Partai ${escapeHTML(m.p)}</span>
+                        <div class="mt-1.5">
+                            ${isClear
+                                ? '<span class="inline-block px-2 py-0.5 rounded bg-emerald-500 text-white text-[8px] font-black uppercase">CLEAR</span>'
+                                : '<span class="inline-block px-2 py-0.5 rounded bg-slate-200 text-slate-600 text-[8px] font-black uppercase">BELUM CLEAR</span>'}
+                        </div>
+                    </td>
+                    <td class="text-center">
+                        <div class="font-black text-[10px] text-slate-800 uppercase">${escapeHTML(m.fase || '-')}</div>
+                        <div class="font-bold text-[10px] text-slate-600 uppercase mt-0.5">Kelas ${escapeHTML(m.kelas || '-')} ${escapeHTML(m.cat || '')} ${escapeHTML(m.gender || '')}</div>
+                        <div class="mt-1.5 inline-block px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-black text-[9px] uppercase">${escapeHTML(limitText)}</div>
+                    </td>
+                    <td class="bg-blue-50/20">${renderCornerCell(isByeB, m.b, m.kb, m.beratB, m.statusB, 'biru')}</td>
+                    <td class="bg-red-50/20">${renderCornerCell(isByeM, m.m, m.km, m.beratM, m.statusM, 'merah')}</td>
+                    <td>
+                        <div class="space-y-1.5">
+                            ${renderTtdStatusRow(isByeB, appB, 'Biru', 'B', m.officialNameB, m.ttdTimeB, m.ttdOfficialB)}
+                            ${renderTtdStatusRow(isByeM, appM, 'Merah', 'M', m.officialNameM, m.ttdTimeM, m.ttdOfficialM)}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    };
+
+    window.saveWeighIn = function(partaiNum, sudut) {
+        const m = window.allMatches.find(x => Number(x.p) === Number(partaiNum));
+        if (!m) return;
+
+        const arrayIdx = m._fbIdx !== undefined ? m._fbIdx : (Number(partaiNum) - 1);
+        const matchRef = ref(database, `${DB_ROOT_PATH}/matches/${arrayIdx}`);
+        let updateData = {};
+
+        if (sudut === 'B') {
+            updateData = {
+                beratB: document.getElementById(`beratB_${partaiNum}`).value,
+                statusB: document.getElementById(`statusB_${partaiNum}`).value,
+                tbTimeB: Date.now()
+            };
+        } else {
+            updateData = {
+                beratM: document.getElementById(`beratM_${partaiNum}`).value,
+                statusM: document.getElementById(`statusM_${partaiNum}`).value,
+                tbTimeM: Date.now()
+            };
+        }
+
+        update(matchRef, updateData).then(() => {
+            showNotif('<i class="fas fa-check-circle mr-2"></i> Hasil Timbang Tersimpan!');
+        }).catch(err => alert('Gagal: ' + err.message));
+    };
+
+    // ======================================================
+    // POP-UP TTD OFFICIAL (CANVAS SIGNATURE PAD)
+    // ======================================================
+    const ttdCanvas = document.getElementById('ttd-canvas');
+    const ttdCtx = ttdCanvas.getContext('2d');
+    let isDrawingTtd = false;
+    let hasTtdStroke = false;
+
+    function getCanvasPoint(e) {
+        const rect = ttdCanvas.getBoundingClientRect();
+        const scaleX = ttdCanvas.width / rect.width;
+        const scaleY = ttdCanvas.height / rect.height;
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    }
+
+    function startDrawTtd(e) {
+        e.preventDefault();
+        isDrawingTtd = true;
+        hasTtdStroke = true;
+        document.getElementById('ttd-canvas-hint').classList.add('hidden');
+        const pt = getCanvasPoint(e);
+        ttdCtx.beginPath();
+        ttdCtx.moveTo(pt.x, pt.y);
+    }
+
+    function moveDrawTtd(e) {
+        if (!isDrawingTtd) return;
+        e.preventDefault();
+        const pt = getCanvasPoint(e);
+        ttdCtx.lineWidth = 2.8;
+        ttdCtx.lineCap = 'round';
+        ttdCtx.lineJoin = 'round';
+        ttdCtx.strokeStyle = '#0f172a';
+        ttdCtx.lineTo(pt.x, pt.y);
+        ttdCtx.stroke();
+    }
+
+    function endDrawTtd() {
+        isDrawingTtd = false;
+        ttdCtx.closePath();
+    }
+
+    ttdCanvas.addEventListener('pointerdown', startDrawTtd);
+    ttdCanvas.addEventListener('pointermove', moveDrawTtd);
+    window.addEventListener('pointerup', endDrawTtd);
+
+    window.clearTtdCanvas = function() {
+        ttdCtx.clearRect(0, 0, ttdCanvas.width, ttdCanvas.height);
+        hasTtdStroke = false;
+        document.getElementById('ttd-canvas-hint').classList.remove('hidden');
+    };
+
+    window.openTtdModal = function(partaiNum, sudut) {
+        const m = window.allMatches.find(x => Number(x.p) === Number(partaiNum));
+        if (!m) return;
+
+        currentTtdTarget = {
+            partaiNum: Number(partaiNum),
+            fbIdx: m._fbIdx !== undefined ? m._fbIdx : (Number(partaiNum) - 1),
+            sudut
+        };
+
+        const isBiru = sudut === 'B';
+        const nama = isBiru ? m.b : m.m;
+        const kont = isBiru ? m.kb : m.km;
+        const berat = isBiru ? m.beratB : m.beratM;
+        const status = (isBiru ? m.statusB : m.statusM) || 'BELUM';
+        const approved = isBiru ? Boolean(m.officialApprovedB) : Boolean(m.officialApprovedM);
+        const existingName = isBiru ? (m.officialNameB || '') : (m.officialNameM || '');
+        const existingImg = isBiru ? (m.ttdOfficialB || '') : (m.ttdOfficialM || '');
+        const existingTime = isBiru ? m.ttdTimeB : m.ttdTimeM;
+        const limitText = formatLimitText(getWeightLimits(m.cat, m.kelas, m.gender));
+
+        const headerEl = document.getElementById('ttd-modal-header');
+        headerEl.className = `${isBiru ? 'bg-blue-700' : 'bg-red-700'} text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0`;
+        document.getElementById('ttd-modal-title').innerText = `TTD Official Sudut ${isBiru ? 'Biru' : 'Merah'}`;
+        document.getElementById('ttd-modal-subtitle').innerText = `Partai ${m.p} • Kelas ${m.kelas} ${m.cat} ${m.gender}`;
+
+        const stBadge = status === 'SAH'
+            ? 'bg-emerald-600 text-white'
+            : (status === 'TIDAK SAH' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white');
+
+        document.getElementById('ttd-athlete-info').innerHTML = `
+            <div class="flex justify-between items-start gap-2">
+                <div class="min-w-0">
+                    <div class="font-black uppercase text-sm ${isBiru ? 'text-blue-800' : 'text-red-800'} truncate">${escapeHTML(nama)}</div>
+                    <div class="text-[10px] font-bold text-slate-500 uppercase truncate">${escapeHTML(kont || '-')}</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase shrink-0 ${stBadge}">${escapeHTML(status)}</span>
+            </div>
+            <div class="pt-1.5 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2 text-[10px] font-black">
+                <span class="text-slate-700">Hasil Timbang: <b class="text-slate-950 text-xs">${berat ? `${escapeHTML(berat)} Kg` : 'Belum Diisi'}</b></span>
+                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">${escapeHTML(limitText)}</span>
+            </div>
+        `;
+
+        document.getElementById('ttd-official-name').value = existingName;
+        clearTtdCanvas();
+
+        const existingBanner = document.getElementById('ttd-existing-banner');
+        if (approved) {
+            const tStr = existingTime ? new Date(existingTime).toLocaleString('id-ID') : 'Tercatat';
+            document.getElementById('ttd-existing-text').innerText = `Sudah TTD (${existingName || 'Official'}) • ${tStr}`;
+            existingBanner.classList.remove('hidden');
+            existingBanner.classList.add('flex');
+
+            if (existingImg) {
+                const img = new Image();
+                img.onload = () => {
+                    ttdCtx.clearRect(0, 0, ttdCanvas.width, ttdCanvas.height);
+                    ttdCtx.drawImage(img, 0, 0, ttdCanvas.width, ttdCanvas.height);
+                    hasTtdStroke = true;
+                    document.getElementById('ttd-canvas-hint').classList.add('hidden');
+                };
+                img.src = existingImg;
+            }
+        } else {
+            existingBanner.classList.add('hidden');
+            existingBanner.classList.remove('flex');
+        }
+
+        const modal = document.getElementById('modal-ttd-official');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    };
+
+    window.closeTtdModal = function() {
+        const modal = document.getElementById('modal-ttd-official');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        currentTtdTarget = null;
+    };
+
+    window.saveOfficialTtd = function() {
+        if (!currentTtdTarget) return;
+        const { fbIdx, sudut } = currentTtdTarget;
+        const officialName = document.getElementById('ttd-official-name').value.trim().toUpperCase();
+
+        if (!hasTtdStroke) {
+            Swal.fire('Tanda Tangan Kosong', 'Silakan goreskan tanda tangan official pada kotak yang tersedia.', 'warning');
+            return;
+        }
+
+        const dataUrl = ttdCanvas.toDataURL('image/png');
+        const matchRef = ref(database, `${DB_ROOT_PATH}/matches/${fbIdx}`);
+        const updates = sudut === 'B'
+            ? {
+                officialApprovedB: true,
+                officialNameB: officialName || 'OFFICIAL BIRU',
+                ttdOfficialB: dataUrl,
+                ttdTimeB: Date.now()
+            }
+            : {
+                officialApprovedM: true,
+                officialNameM: officialName || 'OFFICIAL MERAH',
+                ttdOfficialM: dataUrl,
+                ttdTimeM: Date.now()
+            };
+
+        update(matchRef, updates).then(() => {
+            closeTtdModal();
+            showNotif('<i class="fas fa-signature mr-2"></i> TTD Official Disahkan!');
+        }).catch(err => {
+            Swal.fire('Error', 'Gagal menyimpan TTD: ' + err.message, 'error');
+        });
+    };
+
+    window.revokeOfficialTtd = function() {
+        if (!currentTtdTarget) return;
+        const { fbIdx, sudut } = currentTtdTarget;
+        if (!confirm('Batalkan pengesahan TTD Official sudut ini?')) return;
+
+        const matchRef = ref(database, `${DB_ROOT_PATH}/matches/${fbIdx}`);
+        const updates = sudut === 'B'
+            ? { officialApprovedB: false, officialNameB: '', ttdOfficialB: '', ttdTimeB: null }
+            : { officialApprovedM: false, officialNameM: '', ttdOfficialM: '', ttdTimeM: null };
+
+        update(matchRef, updates).then(() => {
+            closeTtdModal();
+            showNotif('<i class="fas fa-undo mr-2"></i> TTD Official Dibatalkan');
+        }).catch(err => {
+            Swal.fire('Error', 'Gagal membatalkan TTD: ' + err.message, 'error');
+        });
+    };
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeTtdModal();
+    });
+
+    window.showNotif = function(htmlMsg) {
+        const n = document.getElementById('save-ani');
+        n.innerHTML = htmlMsg || '<i class="fas fa-check-circle mr-2"></i> Data Tersimpan!';
+        n.classList.add('show');
+        setTimeout(() => n.classList.remove('show'), 2200);
+    };
+
+    // Ekspor PDF Lengkap dengan Batas Berat & Keterangan TTD Official
+    window.exportPDF = function() {
+        const fCat = document.getElementById('f-cat').value;
+        const fKelas = document.getElementById('f-kelas').value;
+        const fGender = document.getElementById('f-gender').value;
+        const filtered = getFilteredMatches();
+
+        if (filtered.length === 0) return alert("Tidak ada data untuk dicetak.");
+
+        document.getElementById('pdf-filter-info').innerText =
+            `FILTER: Usia ${fCat} | Kelas ${fKelas} | ${fGender}${matCode ? ` | Gelanggang ${matCode}` : ''}`;
+
+        const tbody = document.getElementById('pdf-table-body');
+        tbody.innerHTML = filtered.map(m => {
+            const limitText = formatLimitText(getWeightLimits(m.cat, m.kelas, m.gender));
+            const bTxt = (m.b && m.b !== 'BYE') ? `
+                <div style="text-align: left;">
+                    <strong>${escapeHTML(m.b)}</strong><br>
+                    <span>${escapeHTML(m.kb || '-')}</span><br>
+                    Brt: <strong>${escapeHTML(m.beratB || '-')} Kg</strong> | Sts: <span class="${m.statusB === 'SAH' ? 'status-sah' : (m.statusB === 'TIDAK SAH' ? 'status-gagal' : '')}">${escapeHTML(m.statusB || 'BELUM')}</span>
+                </div>` : 'BYE';
+
+            const mTxt = (m.m && m.m !== 'BYE') ? `
+                <div style="text-align: left;">
+                    <strong>${escapeHTML(m.m)}</strong><br>
+                    <span>${escapeHTML(m.km || '-')}</span><br>
+                    Brt: <strong>${escapeHTML(m.beratM || '-')} Kg</strong> | Sts: <span class="${m.statusM === 'SAH' ? 'status-sah' : (m.statusM === 'TIDAK SAH' ? 'status-gagal' : '')}">${escapeHTML(m.statusM || 'BELUM')}</span>
+                </div>` : 'BYE';
+
+            const fmtTtdPdf = (isBye, approved, label, name, img) => {
+                if (isBye) return `${label}: BYE`;
+                if (!approved) return `${label}: Belum TTD`;
+                return `
+                    <div style="margin-bottom:3px;">
+                        <strong>${label}: SUDAH TTD</strong> ${name ? `(${escapeHTML(name)})` : ''}
+                        ${img ? `<br><img src="${img}" style="height:24px; max-width:90px; object-fit:contain; border:1px solid #cbd5e1; margin-top:2px;">` : ''}
+                    </div>
+                `;
+            };
+
+            const isByeB = (!m.b || m.b === 'BYE');
+            const isByeM = (!m.m || m.m === 'BYE');
+            const isClear = (Boolean(m.officialApprovedB) || isByeB) && (Boolean(m.officialApprovedM) || isByeM) && !(isByeB && isByeM);
+
+            const ketTtd = `
+                <div style="text-align:left; font-size:8.5px;">
+                    ${fmtTtdPdf(isByeB, m.officialApprovedB, 'Biru', m.officialNameB, m.ttdOfficialB)}
+                    ${fmtTtdPdf(isByeM, m.officialApprovedM, 'Merah', m.officialNameM, m.ttdOfficialM)}
+                    <div style="margin-top:3px; font-weight:bold; color:${isClear ? '#059669' : '#64748b'};">Status: ${isClear ? 'CLEAR' : 'BELUM CLEAR'}</div>
+                </div>
+            `;
+
+            return `<tr>
+                <td style="font-weight: bold; font-size:11px;">${escapeHTML(m.p)}</td>
+                <td style="font-size:8.5px; font-weight:bold;">${escapeHTML(m.fase)}<br>${escapeHTML(m.kelas)} ${escapeHTML(m.cat)}<br>${escapeHTML(m.gender)}<br><span style="color:#b45309">${escapeHTML(limitText)}</span></td>
+                <td style="text-align:left;">${bTxt}</td>
+                <td style="text-align:left;">${mTxt}</td>
+                <td style="text-align:left;">${ketTtd}</td>
+            </tr>`;
+        }).join('');
+
+        const element = document.getElementById('pdf-content');
+        element.parentElement.style.display = 'block';
+
+        const opt = {
+            margin: 8,
+            filename: `Laporan_Timbang_Badan${matCode ? `_Gel_${matCode}` : ''}.pdf`,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2, useCORS: true },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+        };
+
+        html2pdf().set(opt).from(element).save().then(() => {
+            element.parentElement.style.display = 'none';
+        });
+    };
+</script>
+</body>
+</html>
